@@ -23,25 +23,166 @@ Para instalar librerías se debe ingresar por terminal a la carpeta "libs"
    sudo pip install <package> -t .
 
 """
-from bs4 import BeautifulSoup
 import traceback
 import sys
 import os
 import re
+import math
 
 base_path = tmp_global_obj["basepath"]
 cur_path = base_path + "modules" + os.sep + "O365" + os.sep + "libs" + os.sep
-if cur_path not in sys.path:
-    sys.path.append(cur_path)
+if cur_path in sys.path:
+    sys.path.remove(cur_path)
+sys.path.insert(0, cur_path)
+from bs4 import BeautifulSoup
+
+
+
+def _timeout_for_method(
+    method,
+    timeout_opcional=None,
+    _defaults=(),
+):
+    DEFAULT_CONNECT_TIMEOUT = 30
+    DEFAULT_READ_TIMEOUT = 300
+    GET_READ_TIMEOUT = 60
+    if _defaults == ():
+        default_connect_timeout, default_read_timeout, get_read_timeout = (DEFAULT_CONNECT_TIMEOUT,DEFAULT_READ_TIMEOUT,GET_READ_TIMEOUT)
+    if timeout_opcional not in (None, ""):
+        message = "El timeout debe ser un número finito mayor que 0 segundos."
+        try:
+            timeout = float(timeout_opcional)
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(message)
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError(message)
+        return timeout, timeout
+    read_timeout = get_read_timeout if method.upper() == "GET" else default_read_timeout
+    return default_connect_timeout, read_timeout
+
 
 try:
-    from O365 import Account
-    from O365.utils.attachment import BaseAttachment, UploadSessionRequest
-    from O365.drive import Storage
+    # Este modulo se carga como "O365", el mismo nombre que la libreria que
+    # viene en libs/O365. Si se usa "from O365 import ..." Python resuelve al
+    # propio __init__.py del modulo (parcialmente inicializado) en lugar de la
+    # libreria. Por eso la libreria se carga bajo un alias distinto.
+    import importlib.util
+
+    O365_LIB_NAME = "_rocketbot_o365_lib"
+    _o365_lib_dir = os.path.join(cur_path, "O365")
+
+    # Rocketbot puede traer "oauthlib" y "requests_oauthlib" congelados en su
+    # binario. Esas copias suelen estar incompletas (por ejemplo sin
+    # oauthlib.oauth2). Aunque se quiten de sys.modules, el importador
+    # congelado de Rocketbot sigue teniendo prioridad sobre sys.path y vuelve
+    # a resolver la version incompleta. Para evitarlo se instala un finder que
+    # fuerza a cargar esos paquetes (y todos sus subpaquetes) desde libs.
+    class _BundledPackageFinder:
+        _rocketbot_bundled_pkg = None
+        _rocketbot_bundled_dir = None
+
+        def __init__(self, package_name, package_dir):
+            import os as _os
+
+            self._rocketbot_bundled_pkg = package_name
+            self._rocketbot_bundled_dir = _os.path.abspath(package_dir)
+
+        def find_spec(self, fullname, path=None, target=None):
+            import os as _os
+            from importlib.util import spec_from_file_location
+
+            if fullname != self._rocketbot_bundled_pkg and not fullname.startswith(
+                self._rocketbot_bundled_pkg + "."
+            ):
+                return None
+            relative_parts = fullname.split(".")[1:]
+            base = _os.path.join(self._rocketbot_bundled_dir, *relative_parts)
+            if _os.path.isdir(base):
+                init_file = _os.path.join(base, "__init__.py")
+                if _os.path.isfile(init_file):
+                    return spec_from_file_location(
+                        fullname,
+                        init_file,
+                        submodule_search_locations=[base],
+                    )
+                return None
+            module_file = base + ".py"
+            if _os.path.isfile(module_file):
+                return spec_from_file_location(fullname, module_file)
+            return None
+
+    # El codigo va a nivel de modulo (sin funciones auxiliares) porque
+    # Rocketbot ejecuta los modulos con exec(), y las funciones definidas en
+    # esa ejecucion no siempre ven los nombres creados en la misma ejecucion.
+    for _dep_name in ("oauthlib", "requests_oauthlib"):
+        _dep_dir = os.path.abspath(os.path.join(cur_path, _dep_name))
+        if not os.path.isdir(_dep_dir):
+            continue
+
+        _loaded_names = []
+        for _module_name in list(sys.modules):
+            if _module_name == _dep_name or _module_name.startswith(
+                _dep_name + "."
+            ):
+                _loaded_names.append(_module_name)
+        for _loaded_name in _loaded_names:
+            sys.modules.pop(_loaded_name, None)
+
+        _finder_installed = False
+        for _existing_finder in sys.meta_path:
+            if (
+                getattr(_existing_finder, "_rocketbot_bundled_pkg", None)
+                == _dep_name
+                and getattr(_existing_finder, "_rocketbot_bundled_dir", None)
+                == _dep_dir
+            ):
+                _finder_installed = True
+                break
+        if not _finder_installed:
+            sys.meta_path.insert(0, _BundledPackageFinder(_dep_name, _dep_dir))
+
+        _dep_spec = importlib.util.spec_from_file_location(
+            _dep_name,
+            os.path.join(_dep_dir, "__init__.py"),
+            submodule_search_locations=[_dep_dir],
+        )
+        _dep_module = importlib.util.module_from_spec(_dep_spec)
+        sys.modules[_dep_name] = _dep_module
+        try:
+            _dep_spec.loader.exec_module(_dep_module)
+        except Exception:
+            sys.modules.pop(_dep_name, None)
+            raise
+
+    if O365_LIB_NAME in sys.modules:
+        _o365_lib = sys.modules[O365_LIB_NAME]
+    else:
+        _o365_spec = importlib.util.spec_from_file_location(
+            O365_LIB_NAME,
+            os.path.join(_o365_lib_dir, "__init__.py"),
+            submodule_search_locations=[_o365_lib_dir],
+        )
+        _o365_lib = importlib.util.module_from_spec(_o365_spec)
+        sys.modules[O365_LIB_NAME] = _o365_lib
+        try:
+            _o365_spec.loader.exec_module(_o365_lib)
+        except Exception:
+            sys.modules.pop(O365_LIB_NAME, None)
+            raise
+
+    Account = _o365_lib.Account
+    Connection = _o365_lib.Connection
+    _attachment_module = importlib.import_module(
+        O365_LIB_NAME + ".utils.attachment"
+    )
+    BaseAttachment = _attachment_module.BaseAttachment
+    UploadSessionRequest = _attachment_module.UploadSessionRequest
+    Storage = importlib.import_module(O365_LIB_NAME + ".drive").Storage
+    _token_module = importlib.import_module(O365_LIB_NAME + ".utils.token")
     try:
-        from O365.utils.token import MemoryTokenBackend
-    except ImportError:
-        from O365.utils.token import BaseTokenBackend
+        MemoryTokenBackend = _token_module.MemoryTokenBackend
+    except AttributeError:
+        BaseTokenBackend = _token_module.BaseTokenBackend
 
         class MemoryTokenBackend(BaseTokenBackend):
             def load_token(self):
@@ -49,7 +190,47 @@ try:
 
             def save_token(self, force=False):
                 return True
+
+    global Pagination_O365
+    global SharepointList
+
+    _o365_utils_module = importlib.import_module(O365_LIB_NAME + ".utils")
+    Pagination_O365 = _o365_utils_module.Pagination
+    SharepointList = importlib.import_module(
+        O365_LIB_NAME + ".sharepoint"
+    ).SharepointList
+
+    # Apply method-specific timeouts at the SDK's shared request boundary.
+    def _make_timeout_connection(connection_class, timeout_helper):
+        class _TimeoutConnection(connection_class):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.timeout_opcional = type(self).timeout_opcional
+
+            def _internal_request(self, request_obj, url, method, **kwargs):
+                kwargs.setdefault(
+                    "timeout", timeout_helper(method, self.timeout_opcional)
+                )
+                return super()._internal_request(request_obj, url, method, **kwargs)
+
+        return _TimeoutConnection
+
+    global _TimeoutConnection
+    _TimeoutConnection = _make_timeout_connection(
+        Connection, _timeout_for_method
+    )
+    Account.connection_constructor = _TimeoutConnection
 except:
+    _o365_import_traceback = traceback.format_exc()
+    for _log_path in (
+        os.path.join(base_path, "o365_import_error.log"),
+        "/tmp/o365_import_error.log",
+    ):
+        try:
+            with open(_log_path, "w", encoding="utf-8") as _log_file:
+                _log_file.write(_o365_import_traceback)
+        except Exception:
+            pass
     traceback.print_exc()
     
 module = GetParams("module")
@@ -78,11 +259,18 @@ try:
 except NameError:
     mod_o365_session = {}
 
+if "_TimeoutConnection" in globals():
+    _TimeoutConnection.timeout_opcional = GetParams("timeout_opcional")
+if session in mod_o365_session:
+    mod_o365_session[session].con.timeout_opcional = GetParams("timeout_opcional")
+
 from email.utils import make_msgid
 import base64
 import re  
 global get_regex_group
 def get_regex_group(regex, string):
+    import re
+
     matches = re.finditer(regex, string, re.MULTILINE)
     return [[group for group in match.groups()] for match in matches]
 
@@ -95,6 +283,9 @@ def parse_message_mime(message, mailparser):
     return mailparser.parse_from_bytes(raw_mime)
 
 def save_parser_attachments(parsed_mail, att_folder, files, download_att=True):
+    import base64
+    import re
+
     if not parsed_mail:
         return
     saved_names = {os.path.basename(file_) for file_ in files}
@@ -166,7 +357,9 @@ if module == "connect":
             if not mod_o365_session[session].authenticate():
                 raise RuntimeError("Application authentication failed")
         else:
-            mod_o365_session[session] = Account(credentials, tenant_id = tenant, token_filename = filename)
+            mod_o365_session[session] = Account(
+                credentials, tenant_id=tenant, token_filename=filename
+            )
             if not mod_o365_session[session].is_authenticated:
                 mod_o365_session[session].authenticate(scopes=scopes_, redirect_uri="https://localhost:5001/")
         SetVar(res, mod_o365_session[session].is_authenticated) 
@@ -1238,10 +1431,6 @@ def get_documents(sd, site_id = None, drive_id = None):
     data = response.json()
 
     return data
-
-global Pagination_O365
-from O365.utils import Pagination as Pagination_O365
-from O365.sharepoint import SharepointList
 
 def get_items_no_index(self, limit=None, *, query=None, order_by=None, batch=None, expand_fields=None):
     
