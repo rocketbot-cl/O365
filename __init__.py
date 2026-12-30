@@ -116,6 +116,7 @@ if module == "connect":
     sharepoint_ = GetParams('sharepoint')
     proxy_https = GetParams("proxy_https")
     proxy_http = GetParams("proxy_http")
+    redirect_uri = GetParams("redirect_uri")
     res = GetParams("res")
     use_shared_mailbox_scopes = GetParams("use_shared_mailbox_scopes")
     auth_type = (GetParams("auth_type") or "delegated").strip().lower()
@@ -146,6 +147,8 @@ if module == "connect":
     if sharepoint_ and eval(sharepoint_) == True:
         share_scopes = ['Group.Read.All', 'Sites.ReadWrite.All', 'Sites.Manage.All', 'Files.ReadWrite.All']
         scopes_.extend(share_scopes)         
+        
+    redirect_uri = redirect_uri.strip() if redirect_uri else "https://localhost:5001/"
     
     try:
         credentials = (client_id, client_secret)
@@ -168,7 +171,7 @@ if module == "connect":
         else:
             mod_o365_session[session] = Account(credentials, tenant_id = tenant, token_filename = filename)
             if not mod_o365_session[session].is_authenticated:
-                mod_o365_session[session].authenticate(scopes=scopes_, redirect_uri="https://localhost:5001/")
+                mod_o365_session[session].authenticate(scopes=scopes_, redirect_uri=redirect_uri)
         SetVar(res, mod_o365_session[session].is_authenticated) 
     except Exception as e:
         SetVar(res, False)
