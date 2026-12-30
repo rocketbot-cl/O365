@@ -7,7 +7,7 @@
     "pr": "Conecte-se à sua conta de e-mail do Outlook e ao espaço de trabalho do Sharepoint."
   },
   "disclaimer": "THERE IS NO WARRANTY FOR THE PROGRAM, TO THE EXTENT PERMITTED BY APPLICABLE LAW. EXCEPT WHEN OTHERWISE STATED IN WRITING THE COPYRIGHT HOLDERS AND/OR OTHER PARTIES PROVIDE THE PROGRAM “AS IS” WITHOUT WARRANTY OF ANY KIND, EITHER EXPRESSED OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE. THE ENTIRE RISK AS TO THE QUALITY AND PERFORMANCE OF THE PROGRAM IS WITH YOU. SHOULD THE PROGRAM PROVE DEFECTIVE, YOU ASSUME THE COST OF ALL NECESSARY SERVICING, REPAIR OR CORRECTION.",
-  "version": "2.8.24",
+  "version": "2.8.25",
   "license": "MIT",
   "homepage": "http://rockertbot.com",
   "linux": true,
@@ -105,6 +105,22 @@
               "pr": "tenant_id"
             },
             "id": "tenant",
+            "css": "col-md-12"
+          },
+          {
+            "type": "input",
+            "placeholder": "http://localhost:5001",
+            "title": {
+              "es": "redirect_uri",
+              "en": "redirect_uri",
+              "pr": "redirect_uri"
+            },
+            "description": {
+              "es": "Solo modo Delegada. Debe coincidir exactamente con la URI configurada en Azure.",
+              "en": "Delegated mode only. It must exactly match the URI configured in Azure.",
+              "pr": "Somente modo Delegada. Deve corresponder exatamente à URI configurada no Azure."
+            },
+            "id": "redirect_uri",
             "css": "col-md-12"
           },
           {
